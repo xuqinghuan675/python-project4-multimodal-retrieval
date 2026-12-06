@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图文检索实验</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #183348; background: #edf3f5; font-family: "Microsoft YaHei", sans-serif; }
+    header { background: #183c56; color: white; padding: 32px max(24px, calc((100vw - 1180px)/2)); }
+    header p { margin: 7px 0 0; color: #c7dce7; font-size: 14px; }
+    h1 { margin: 0; font-size: 28px; letter-spacing: .04em; }
+    main { max-width: 1180px; margin: 28px auto; padding: 0 20px; display: grid; grid-template-columns: 310px 1fr; gap: 24px; align-items: start; }
+    .panel, .results { background: white; border: 1px solid #d5e2e8; border-radius: 12px; padding: 23px; }
+    h2 { margin: 0 0 16px; font-size: 19px; }
+    label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+    textarea, input[type=file] { width: 100%; font: inherit; font-size: 14px; }
+    textarea { min-height: 108px; resize: vertical; border: 1px solid #b9cbd5; border-radius: 7px; padding: 10px; }
+    input[type=file] { line-height: 1.5; }
+    button { width: 100%; margin-top: 12px; padding: 11px; border: 0; border-radius: 7px; font: inherit; font-weight: 600; background: #236d8b; color: white; cursor: pointer; }
+    button:hover { background: #18536b; }
+    button:disabled { opacity: .5; cursor: wait; }
+    :focus-visible { outline: 3px solid #e19b3b; outline-offset: 2px; }
+    hr { border: 0; border-top: 1px solid #e1e9ed; margin: 25px 0; }
+    .hint, #status { font-size: 13px; color: #536c7a; line-height: 1.7; }
+    #status { min-height: 22px; margin: 16px 0 0; }
+    .empty { color: #536c7a; padding: 30px 0; line-height: 1.8; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 16px; }
+    article { overflow: hidden; border: 1px solid #dbe6ea; border-radius: 8px; background: #fafcfd; }
+    article img { width: 100%; height: 135px; display: block; object-fit: cover; }
+    article div { padding: 12px; }
+    article strong { display: block; color: #236d8b; font-size: 13px; margin-bottom: 7px; }
+    article p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+    #chart { display: none; width: 100%; max-width: 800px; margin-top: 24px; }
+    @media (max-width: 720px) { main { grid-template-columns: 1fr; } header { padding: 25px 20px; } }
+  </style>
+</head>
+<body>
+  <header><h1>图文检索实验</h1><p>输入文字寻找图片，或上传图片寻找对应描述</p></header>
+  <main>
+    <section class="panel" aria-label="检索条件">
+      <h2>开始检索</h2>
+      <form id="text-form">
+        <label for="query">英文描述</label>
+        <textarea id="query" name="query" placeholder="例如：a panda" required></textarea>
+        <button type="submit">文字找图片</button>
+      </form>
+      <hr>
+      <form id="image-form">
+        <label for="image">选择图片</label>
+        <input id="image" name="image" type="file" accept="image/*" required>
+        <button type="submit">图片找描述</button>
+      </form>
+      <p class="hint">当前图库有 10 组示例。分数表示相似程度，数值越高越接近。</p>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="results" aria-label="检索结果">
+      <h2>检索结果</h2>
+      <p class="empty" id="empty">输入描述或选择图片，结果会显示在这里。</p>
+      <div class="cards" id="cards"></div>
+      <img id="chart" alt="图库中各条记录的相似度柱状图">
+    </section>
+  </main>
+  <script>
+    const status = document.querySelector('#status');
+    const cards = document.querySelector('#cards');
+    const chart = document.querySelector('#chart');
+    const buttons = document.querySelectorAll('button');
+    async function search(event, url) {
+      event.preventDefault();
+      buttons.forEach(button => button.disabled = true);
+      status.textContent = '正在计算，请稍候……';
+      try {
+        const response = await fetch(url, {method: 'POST', body: new FormData(event.target)});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || '检索失败，请重试。');
+        cards.replaceChildren();
+        data.results.forEach((result, i) => {
+          const card = document.createElement('article');
+          const image = document.createElement('img');
+          image.src = result.image;
+          image.alt = result.caption;
+          const body = document.createElement('div');
+          const score = document.createElement('strong');
+          score.textContent = `第 ${i + 1} 名 · 图库第 ${result.row} 条 · 相似度 ${result.score.toFixed(3)}`;
+          const caption = document.createElement('p');
+          caption.textContent = result.caption;
+          const headline = document.createElement('p');
+          headline.textContent = result.headline;
+          body.append(score, caption, headline);
+          card.append(image, body);
+          cards.append(card);
+        });
+        chart.src = 'data:image/png;base64,' + data.chart;
+        chart.style.display = 'block';
+        document.querySelector('#empty').hidden = true;
+        status.textContent = '检索完成。';
+      } catch (error) {
+        status.textContent = error.message || '检索失败，请重试。';
+      } finally {
+        buttons.forEach(button => button.disabled = false);
+      }
+    }
+    document.querySelector('#text-form').addEventListener('submit', event => search(event, '/search/text'));
+    document.querySelector('#image-form').addEventListener('submit', event => search(event, '/search/image'));
+  </script>
+</body>
+</html>
