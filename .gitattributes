@@ -1,0 +1,4 @@
+openclip.npz filter=lfs diff=lfs merge=lfs -text
+*.csv -text
+*.py -text
+*.json -text
